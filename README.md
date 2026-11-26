@@ -1,118 +1,58 @@
-# CausticaLM
+# Lumora
 
-CausticaLM is an experimental ray-traced renderer for Minecraft 26.2's Vulkan backend.
-It replaces the vanilla world view with hardware ray tracing and NVIDIA DLSS
-features while keeping Minecraft's familiar UI and gameplay intact.
+BetterRTX-style **hardware ray tracing** for Minecraft: Java Edition (26.2, Vulkan backend, Fabric).
 
-CausticaLM is early software. Expect bugs, missing visual cases, and frequent
-changes while the renderer is being built.
+Lumora is a fork of **CausticaLM** (cmderli/CausticaLM), which is a fork of **Caustica** (ComfyFluffy/Caustica).
+It keeps their Vulkan hardware path tracer, DLSS Ray Reconstruction, NRD / built-in denoiser (AMD and Intel
+supported) and volumetric clouds, and adds what BetterRTX has and they do not.
 
-![CausticaLM ray-traced Minecraft scene](docs/gallery/2026-07-09_21.25.14.jpg)
+## What Lumora adds
 
-## Links
+| Feature | Where |
+|---|---|
+| **Ray-traced volumetric light**: sun shafts through leaves, windows and cave openings, height-falloff haze that thickens near sea level and in caves, warm glow around the sun, sky glow that switches off under roofs | `shaders/pipelines/world/volumetrics.slang` (new), hooked into `indirect.rgen.slang` |
+| **BetterRTX colour look**: deeper shadows, warmer sunlight, cool-teal shadows / warm highlights, slightly stronger bloom | `src/main/resources/caustica/color/looks/default/` (`look.json`, `lmt.bin`) |
+| Darker caves and interiors at the same exposure, brighter torches and lanterns, bluer and brighter moonlit nights | `look.json` (exposure curve, lighting) |
+| Clearer turquoise water | `shaders/pipelines/world/medium.slang` |
+| Slightly softer sun shadows | `look.json` (`sunAngularRadiusDegrees`) |
 
-- [Discord](https://discord.gg/SeWCjyKu2)
-- [Modrinth](https://modrinth.com/mod/caustica)
-- [CurseForge](https://www.curseforge.com/minecraft/mc-mods/caustica/preview)
-- [Gallery](docs/gallery.md)
+The original CausticaLM look is kept in `looks/causticalm_original/` if you want to switch back.
 
-## Features
+## Build it (no programming tools needed on your PC)
 
-- Vulkan hardware path-traced world rendering
-- Vendor-neutral reconstruction: DLSS Ray Reconstruction on NVIDIA, a built-in denoiser elsewhere
-- DLSS Frame Generation at 2x (experimental)
-- HDR output
-- Dynamic entity rendering in the ray-traced scene
-- LabPBR-style material support
-- Volumetric clouds in the path-traced sky, with cloud shadows on direct sunlight
-- OMM (Opacity Micro-Map) + SER (Shader Execution Reordering) optimizations
+1. Make a free GitHub account, then create a **new empty repository** (for example `lumora`).
+2. On the repository page click **uploading an existing file** and drag in the contents of this folder
+   (or use GitHub Desktop: clone the empty repository, copy these files in, commit, push).
+3. Open the **Actions** tab, allow workflows if asked, pick **Build Lumora**, then **Run workflow**.
+4. After it finishes (about 10-20 minutes), open the run and download **lumora-mod-jar**.
+   Unzip it to get `lumora-0.1.3-lumora.1.jar`.
 
-## Requirements
+If the build fails, open the failed step, copy the red error text and send it back for a fix.
 
-- **Vulkan graphics backend enabled**
-- A GPU and driver with Vulkan ray tracing support
-- NVIDIA RTX GPU and supported driver for DLSS features
-- HDR-capable display and OS HDR mode for HDR output
-- On Linux, an HDR-capable Wayland compositor and a native Wayland session for HDR output
-- Install LabPBR resource pack like [SPBR](https://modrinth.com/resourcepack/spbr) for better visuals
+## Install
 
-Reconstruction is selectable in Video Settings. `auto` uses DLSS Ray Reconstruction where NGX can run,
-then the NRD denoiser when its native library is present, then the built-in denoiser. The built-in denoiser
-has no temporal history, so it is softer and noisier than the temporal denoisers at the same sample count.
-Turning reconstruction off traces at native resolution and shows the raw path-traced image.
+1. Minecraft **26.2** with **Fabric Loader 0.19.3+**, **Fabric API**, and **Java 25**.
+2. Put the Lumora jar in `mods`. **Remove any other Caustica / Caustica RTX / CausticaLM jar** (same mod id).
+3. Options > Video Settings > Graphics API: **Prefer Vulkan**, then restart the game.
+4. Add a LabPBR resource pack (for example SPBR or VanitasPBR) at the top of the resource pack list.
+5. Video Settings has Caustica's renderer options. NVIDIA RTX: use DLSS Ray Reconstruction.
+   AMD / Intel: the NRD or built-in denoiser is used automatically.
 
-NRD (NVIDIA Real-time Denoisers) is a vendor-neutral compute denoiser used on devices that cannot run DLSS.
-It is reached through the `caustica_nrd` native shim, which is built from `native/nrd_shim` and is not part
-of the mod jar by default: build it, then put `libcaustica_nrd.so` (or `caustica_nrd.dll`) in `run/natives/`
-or point `-Dcaustica.nrd.path` at it. `native/nrd_shim/build_cross.sh` builds the same shim for arm64 Linux
-and arm64 Android, and `gradle bundleNrdNatives` packages whichever builds exist. Without it the built-in
-denoiser is used instead. NRD is proprietary NVIDIA software; see `THIRD_PARTY_NOTICES.md`.
+Requires a GPU and driver with Vulkan ray tracing support.
 
-The built-in denoiser and the NRD backend resolve to display resolution with a bilinear filter unless an
-AMD FidelityFX (FSR) Vulkan runtime is present, in which case the Super Resolution Method option can select
-it for temporal upscaling. `amd_fidelityfx_vk.dll` is the runtime on Windows; the FidelityFX SDK's Vulkan
-backend is a Windows build, so Linux has no `libamd_fidelityfx_vk.so` unless one is built from the SDK
-sources and placed in `run/natives/`, the game directory, or `-Dcaustica.fsr.path`. Without it the method
-falls back to bilinear and says so in the log.
+## Tuning the volumetric light
 
-## Building
-
-```sh
-# Mod jar. NRD natives are bundled when native/nrd_shim has been built (see its README).
-./gradlew build -x bundleNgxNatives
-
-# Full build with the NVIDIA DLSS/NGX natives, needs the DLSS SDK:
-DLSS_SDK=/path/to/DLSS ./gradlew build
-```
-
-The jar lands in `build/libs/`. Skipping `bundleNgxNatives` only leaves the DLSS runtime out of the jar:
-DLSS features report themselves unavailable and reconstruction falls back to NRD or the built-in denoiser.
-
-## Installation
-
-1. Install Fabric Loader for Minecraft `26.2`.
-2. Install Fabric API.
-3. Put the CausticaLM jar in your Minecraft `mods` folder.
-4. Launch the game with the Vulkan graphics backend.
-5. Open Video Settings to adjust CausticaLM's renderer options.
-
-## Usage Notes
-
-- CausticaLM is client-side only.
-- DLSS Ray Reconstruction and Frame Generation require supported NVIDIA
-  hardware and drivers.
-- On Linux if Minecraft crashes on startup with stack overflow errors, try adding `-Xss2M` to the Java args to increase the stack size.
-- Use Java args to improve performance. Minecraft Launcher default:
-  `-XX:+UseCompactObjectHeaders -XX:+AlwaysPreTouch -XX:+UseStringDeduplication -XX:+UseZGC`
-- Frame Generation is experimental and needs to be enabled by modifying the configuration file.
-- HDR output requires an HDR swapchain and a correctly configured HDR display.
-- When HDR is enabled on Linux, CausticaLM selects GLFW's native Wayland backend automatically. X11/XWayland surfaces generally do not expose the required HDR10/PQ format.
-- If Minecraft falls back to OpenGL after a crash, re-enable the Vulkan backend
-  before using CausticaLM again.
-
-## Compatibility
-
-CausticaLM takes over the world renderer, so other mods that heavily modify world
-rendering, shader pipelines, post-processing, or the Vulkan backend may conflict.
-UI-only mods are more likely to work.
+All values are at the top of `shaders/pipelines/world/volumetrics.slang`:
+`VOL_DENSITY_SEA` (haze amount), `VOL_HEIGHT_FALLOFF`, `VOL_FORWARD_G` / `VOL_FORWARD_WEIGHT` (sun shaft and glow
+strength), `VOL_AMBIENT_STRENGTH`, `VOL_LIGHT_SAMPLES` (quality vs FPS), `VOL_ENABLED` (off switch).
+Change a value, commit, and re-run the workflow.
 
 ## Status
 
-CausticaLM is not a finished renderer yet. Current work focuses on visual
-correctness, world coverage, stability, and making the SDR/HDR presentation
-paths behave consistently.
+Experimental and not yet run in game. Built on alpha software. Expect bugs.
 
 ## License
 
-CausticaLM's project-owned source code and documentation are licensed under the
-GNU Lesser General Public License v3.0 or later. See [LICENSE.md](LICENSE.md),
-[COPYING](COPYING), and [COPYING.LESSER](COPYING.LESSER).
-
-Release artifacts may bundle NVIDIA DLSS/NGX SDK components under NVIDIA's own
-license terms. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-## TODO List
-
-- [ ] Nether/End sky, weather, volumetric fog
-- [ ] LOD
-- [ ] ReSTIR
+LGPL-3.0-or-later, like Caustica and CausticaLM (see `LICENSE.md`, `COPYING`, `COPYING.LESSER`).
+Lumora's changes are listed in `LUMORA_CHANGES.md`. NVIDIA DLSS / NRD components keep their own terms
+(see `THIRD_PARTY_NOTICES.md`). Not affiliated with Mojang, Microsoft, NVIDIA, BetterRTX, Caustica or CausticaLM.
